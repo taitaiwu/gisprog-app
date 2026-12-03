@@ -1,4 +1,5 @@
-"""臺北 YouBike 空站觀察：115-1 地理資訊系統運用程式的 App 範本。
+"""
+臺北 YouBike 空站觀察：115-1 地理資訊系統運用程式的 App 範本。
 
 執行方式：
 1. Linux    ：在終端機輸入 solara run app.py
