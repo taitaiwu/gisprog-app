@@ -1,17 +1,4 @@
----
-title: YouBike 空站觀察
-emoji: 🚲
-colorFrom: blue
-colorTo: green
-sdk: docker
-app_port: 7860
-pinned: false
-license: mit
----
-
 # 新北 YouBike 站點狀態
-
-> 上面 `---` 之間的設定是給 HuggingFace Spaces 讀的。HF 自 2026 年 7 月起免費帳號不能建立 Docker Space，本課程改用 Render 部署，這段設定 Render 不會讀，保留或刪除都可以。
 
 115-1 地理資訊系統運用程式的 App。用 TDX 的公共自行車資料，查看新北市各站是空車、滿站、正常還是暫停營運，以及各行政區的空車比例。
 
