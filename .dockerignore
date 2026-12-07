@@ -1,0 +1,22 @@
+# 金鑰與密碼：不能打包進 Docker 映像檔
+.env
+.env.*
+*.key
+*token*.txt
+secrets/
+
+# 版本控制與開發工具設定（執行 App 用不到）
+.git/
+.claude/
+.vscode/
+.devcontainer/
+
+# Python 暫存檔
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# 文件截圖（App 用不到）
+docs/

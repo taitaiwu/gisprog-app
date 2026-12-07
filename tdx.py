@@ -140,6 +140,9 @@ def _錯誤說明(e):
     """把例外轉成使用者看得懂的原因。"""
     if isinstance(e, requests.HTTPError):
         狀態碼 = e.response.status_code
+        # 取 token 就失敗（金鑰錯誤時 TDX 回 400，不是 401），要講清楚是金鑰的問題
+        if str(e.response.url).startswith(AUTH_URL):
+            return f"取得 token 失敗：HTTP {狀態碼}（金鑰錯誤，請檢查 TDX_CLIENT_ID、TDX_CLIENT_SECRET）"
         return {401: "HTTP 401（金鑰錯誤或 token 失效）", 429: "HTTP 429（呼叫太頻繁）"}.get(狀態碼, f"HTTP {狀態碼}")
     if isinstance(e, requests.Timeout):
         return "連線逾時"

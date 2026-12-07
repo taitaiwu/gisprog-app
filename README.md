@@ -61,6 +61,32 @@ TDX 的資料沒有行政區欄位。我沒有另外做一份 StationUID → 行
 
 `app.py` 的 `use_定時檢查()` 只在使用者的頁面開著時才計時：每次等 60 秒，到時間就讓頁面重新讀一次 `tdx.py` 的全站共用快取；頁面關掉時，solara 會通知執行緒停止。伺服器啟動時不會自己跑，沒人看也不會跑。快照模式完全不會呼叫 API；即時模式也要等快取過期（10 分鐘）才會呼叫 TDX。`Dockerfile` 也設定了使用者斷線 2 分鐘就結束工作階段。
 
+### API 失敗時使用者看到什麼
+
+**即時模式成功執行一次**（Windows PowerShell，從 `.env` 載入金鑰，見「在 Windows 本機執行」）：頁尾顯示「這次伺服器啟動後，呼叫 TDX 資料 API 2 次」，也就是站點資料 1 次、即時資料 1 次，不含取得 token。
+
+**故意讓 API 失敗**：`TDX_MODE=live TDX_CLIENT_SECRET=wrong solara run app.py`
+
+![API 失敗畫面](docs/api_失敗畫面.png)
+
+（截圖是在本機用假金鑰拍的，1280 px 寬，只截頁面上半部。）
+
+使用者會看到：
+
+1. 「資料時間」區塊有兩個黃色提醒框：
+   - 「目前顯示的是快照資料，不是即時資料。這份資料是 TDX 在 2026-11-10 07:59:56 的狀態。」
+   - 「23:13 更新失敗：取得 token 失敗：HTTP 400（金鑰錯誤，請檢查 TDX_CLIENT_ID、TDX_CLIENT_SECRET）。啟動後還沒有成功取得即時資料，所以顯示上面的快照。」
+2. 「資料時間」顯示 2026-11-10，和今天的日期差了將近一個月，一看就知道不是現在的狀態。
+3. 「下次更新」寫「23:15:15 之後重試（更新失敗後每 2 分鐘重試一次）」。
+4. 摘要指標和地圖的標題後面加上「（快照）」，往下捲、看不到提醒框時也看得出來。
+
+金鑰錯誤時，TDX 的認證端點回傳的是 HTTP 400，不是 401。原本畫面只寫「HTTP 400」，看不出是金鑰的問題，所以 `tdx.py` 的 `_錯誤說明()` 改成：取 token 失敗時，明確寫出「金鑰錯誤，請檢查 TDX_CLIENT_ID、TDX_CLIENT_SECRET」。
+
+**會不會把舊資料誤認為即時資料？**
+
+- **一啟動就失敗**（上面的截圖）：不會。畫面顯示的是快照，提醒框直接寫「不是即時資料」，標題也標了「快照」。
+- **先成功、之後才失敗**：不會。畫面保留最後一次成功的資料，提醒框寫出失敗原因和「本站抓取時間」，並說明「不是最新狀態」，標題標「更新失敗，顯示舊資料」。這種情況要先成功才能測，會扣點，所以我是在 Python 裡把 `tdx._呼叫` 換成假函式模擬（第一次回傳快照，第二次丟出 HTTP 401），沒有實際呼叫 TDX。
+
 ## 在 Codespaces 執行
 
 1. 在 repo 頁面按 **Code → Codespaces → Create codespace on main**。
@@ -72,6 +98,54 @@ TDX 的資料沒有行政區欄位。我沒有另外做一份 StationUID → 行
    ```
 
 4. 右下角出現提示時，按 **Open in Browser**；或到「連接埠」分頁，開啟 8765 埠。
+
+## 在 Windows 本機執行（PowerShell）
+
+要用 `py -m solara`，不要用 `solara` 或 `python`（這台電腦的 `python` 會連到 Anaconda，套件版本不對）。
+
+**快照模式（平常開發用，不扣點）**
+
+```powershell
+py -m solara run app.py --no-open
+```
+
+**即時模式（會扣點，看完就關掉）**
+
+金鑰放在專案根目錄的 `.env`（已列在 `.gitignore`，不會被 commit），內容只有兩行：
+
+```
+TDX_CLIENT_ID=你的ID
+TDX_CLIENT_SECRET=你的SECRET
+```
+
+程式本身不會讀 `.env`，要先在 PowerShell 載入成環境變數，再設定 `TDX_MODE`：
+
+```powershell
+# 把 .env 的每一行 KEY=VALUE 設成這個視窗的環境變數（跳過空行與 # 開頭的註解）
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
+        Set-Item "Env:$($matches[1])" $matches[2].Trim().Trim('"', "'")
+    }
+}
+$env:TDX_MODE = "live"
+py -m solara run app.py --no-open
+```
+
+**故意讓 API 失敗**（測試失敗畫面用）
+
+```powershell
+$env:TDX_MODE = "live"
+$env:TDX_CLIENT_SECRET = "wrong"
+py -m solara run app.py --no-open
+```
+
+**做完後回到快照模式**：關掉這個 PowerShell 視窗，或執行
+
+```powershell
+Remove-Item Env:TDX_MODE, Env:TDX_CLIENT_ID, Env:TDX_CLIENT_SECRET
+```
+
+不要把 `TDX_MODE=live` 寫進 `.env`，不然每次開發都會呼叫 TDX、扣點。
 
 ## 修改之後
 
