@@ -15,7 +15,7 @@
 | 項目 | 內容 |
 |---|---|
 | 來源 | 交通部 TDX 運輸資料流通服務：公共自行車站點資料（`/v2/Bike/Station/City/NewTaipei`）、公共自行車即時車位資料（`/v2/Bike/Availability/City/NewTaipei`） |
-| 授權 | 待確認（TDX 的資料使用條款還沒查證） |
+| 授權 | [交通部運輸資料流通服務平臺資料授權利用條款](https://tdx.transportdata.tw/term)（依據政府資料開放授權條款訂定）。使用時須清楚標示資料來源為「交通部運輸資料流通服務平臺」。 |
 | 開發用快照 | `data/snapshot/station_NewTaipei.json.gz`、`data/snapshot/availability_NewTaipei.json.gz` |
 | 快照的資料時間 | 2026-11-10 07:59:56（TDX 的 `UpdateTime`），共 1,622 站 |
 | 行政區界線 | 內政部國土測繪中心「鄉鎮市區界線（TWD97 經緯度）」，`data/鄉(鎮、市、區)界線1140318/`，政府資料開放授權條款－第 1 版 |
