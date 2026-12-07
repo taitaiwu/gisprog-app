@@ -236,6 +236,8 @@ def use_定時檢查(秒數):
     min-width: 0 !important; }
 .容器 .js-plotly-plot, .容器 .plot-container { max-width: 100%; }
 .地圖容器 .jupyter-widgets, .地圖容器 .leaflet-container { max-width: 100%; min-width: 0; }
+/* 地圖外層的輸出區會比容器寬幾 px，出現多餘的水平捲軸；地圖本身不會超出，所以直接藏起來 */
+.地圖容器 .jp-OutputArea-output { overflow-x: hidden !important; }
 .整頁 { max-width: 1280px; width: 100%; align-self: center; margin: 0 auto; padding: 24px 16px; }
 .容器 { background: white; border: 1px solid #e5e7eb; border-radius: 10px;
         padding: 20px 24px; }
@@ -399,15 +401,19 @@ def 顯示值(值):
     return html.escape(str(值))
 
 
-def 建立標記(站, 選取):
-    """把一個站做成地圖標記：符號依狀態決定，點下去會跳出站點資訊。"""
-    符號, 大小 = 站點符號(站["狀態"], 選取)
-    圖示 = ipyleaflet.DivIcon(
+def 建立圖示(狀態, 選取):
+    """某個狀態的地圖符號（DivIcon）。同一張地圖裡，同狀態的站共用同一個圖示，不用每站做一個。"""
+    符號, 大小 = 站點符號(狀態, 選取)
+    return ipyleaflet.DivIcon(
         html=符號,
         icon_size=(大小, 大小),
         icon_anchor=(大小 // 2, 大小 // 2),
         class_name="",
     )
+
+
+def 站點資訊HTML(站):
+    """點擊站點時，popup 裡要顯示的內容。"""
     資訊列 = [
         ("站名", 站["站名"]),
         ("行政區", 站["行政區"]),
@@ -421,16 +427,103 @@ def 建立標記(站, 選取):
     資訊內容 = "".join(
         f"<div><strong>{html.escape(欄名)}：</strong>{顯示值(值)}</div>" for 欄名, 值 in 資訊列
     )
+    return f'<div style="min-width:170px;line-height:1.7">{資訊內容}</div>'
+
+
+def 建立標記(站, 圖示):
+    """把一個站做成地圖標記。圖示由外面傳進來（共用），popup 也由整張地圖共用，見 建立地圖()。"""
     return ipyleaflet.Marker(
         location=(float(站["緯度"]), float(站["經度"])),
-        title=f'{站["站名"]}（{站["狀態"]}）',
+        title=f'{站["站名"]}（{站["狀態"]}）',  # 滑鼠移上去會顯示，不需要另外的 widget
         icon=圖示,
+        draggable=False,
         # 不是「正常」的站往上疊，才不會被旁邊的正常站蓋住
         z_index_offset=0 if 站["狀態"] == "正常" else 1000,
-        popup=ipywidgets.HTML(
-            value=f'<div style="min-width:170px;line-height:1.7">{資訊內容}</div>'
-        ),
     )
+
+
+def 建立地圖(資料, 站點代碼, 看全部):
+    """建立整張地圖，回傳（地圖, 這張地圖建立的所有 widget）。
+
+    為什麼要這樣寫（效能）：
+    - 以前每站有自己的圖示和 popup，1,622 站會產生約 8,100 個 widget，全部要傳到瀏覽器。
+    - 現在同狀態的站共用圖示（最多 8 個），popup 整張地圖只有一個：點了哪個站，才把那站的資訊填進去。
+      widget 數量降到約 1,650 個。
+    - 回傳的 widget 清單，是給 關閉地圖() 用的：地圖換掉時要關掉，記憶體才不會一直增加。
+    """
+    定位站 = 資料[資料["StationUID"] == 站點代碼]
+    if not 定位站.empty:
+        地圖中心 = [float(定位站.iloc[0]["緯度"]), float(定位站.iloc[0]["經度"])]
+        縮放層級 = 17
+    else:
+        地圖中心 = [float(資料["緯度"].mean()), float(資料["經度"].mean())]
+        縮放層級 = 10 if 看全部 else 13
+
+    地圖 = leafmap.Map(
+        center=地圖中心,
+        zoom=縮放層級,
+        height="480px",
+        width="100%",
+        basemap="OpenStreetMap",
+        prefer_canvas=True,
+    )
+
+    # 共用的 popup：點標記時才填內容、移到那個站
+    資訊框 = ipywidgets.HTML()
+    彈出框 = ipyleaflet.Popup(child=資訊框, close_button=True, auto_close=False, max_width=260)
+
+    def 顯示站點資訊(內容, 位置):
+        資訊框.value = 內容
+        彈出框.location = 位置
+        if 彈出框 in 地圖.layers:  # 先拿掉再加回去，使用者關掉 popup 後才能再打開
+            地圖.remove_layer(彈出框)
+        地圖.add_layer(彈出框)
+
+    def 綁定點擊(標記, 站):
+        內容 = 站點資訊HTML(站)
+        位置 = (float(站["緯度"]), float(站["經度"]))
+        標記.on_click(lambda **_事件: 顯示站點資訊(內容, 位置))  # _事件：點擊事件的細節，這裡用不到
+
+    圖示們 = {}  # (狀態, 是否選取) → DivIcon，同一張地圖裡共用
+    正常標記 = []
+    其他標記 = []
+    for _, 站 in 資料.iterrows():
+        選取 = 站["StationUID"] == 站點代碼
+        鍵 = (站["狀態"], 選取)
+        if 鍵 not in 圖示們:
+            圖示們[鍵] = 建立圖示(站["狀態"], 選取)
+        標記 = 建立標記(站, 圖示們[鍵])
+        綁定點擊(標記, 站)
+        if 站["狀態"] == "正常":
+            正常標記.append(標記)
+        else:
+            其他標記.append(標記)
+
+    群集 = ipyleaflet.MarkerCluster(
+        markers=正常標記,
+        name="正常的站",
+        show_coverage_on_hover=False,
+        spiderfy_on_max_zoom=True,
+        disable_clustering_at_zoom=16,
+    )
+    其他圖層 = ipyleaflet.LayerGroup(layers=其他標記, name="空車、滿站、暫停營運")
+    圖例 = 地圖圖例()
+    圖例控制項 = ipyleaflet.WidgetControl(widget=圖例, position="bottomright")
+    地圖.add_layer(群集)
+    地圖.add_layer(其他圖層)
+    地圖.add_control(圖例控制項)
+
+    元件們 = [*正常標記, *其他標記, *圖示們.values(), 資訊框, 彈出框, 群集, 其他圖層, 圖例, 圖例控制項]
+    return 地圖, 元件們
+
+
+def 關閉地圖(地圖, 元件們):
+    """把地圖和它建立的 widget 都關掉，釋放伺服器的記憶體。"""
+    for 元件 in [*元件們, *地圖.layers, *地圖.controls, 地圖]:
+        try:
+            元件.close()
+        except Exception:  # 已經關掉的就跳過
+            pass
 
 
 def 地圖圖例():
@@ -466,49 +559,33 @@ def 站點地圖(資料, 站點代碼, 結果):
             classes=["說明文字"],
         )
 
-        if 資料.empty:
+        # 地圖版本：只有資料真的換了（來源、抓取時間、資料時間），或使用者換了行政區、選了別的站，
+        # 才重建地圖。頁面每 60 秒的自動檢查如果資料沒變，就沿用原本的地圖，不會把 1,600 多站重做一次。
+        地圖版本 = [
+            結果["來源名稱"],
+            str(結果["抓取時間"]),
+            str(結果["資料時間"]),
+            行政區.value,
+            站點代碼,
+        ]
+        地圖與元件 = solara.use_memo(
+            lambda: None if 資料.empty else 建立地圖(資料, 站點代碼, 行政區.value == "全部"),
+            dependencies=地圖版本,
+        )
+
+        def 換地圖時關掉舊的():
+            if 地圖與元件 is None:
+                return None
+            return lambda: 關閉地圖(*地圖與元件)  # 地圖換掉或頁面關閉時執行
+
+        solara.use_effect(換地圖時關掉舊的, [地圖與元件])
+
+        if 地圖與元件 is None:
             solara.Text("目前選取的行政區沒有站點資料。", classes=["說明文字"])
             return
 
-        定位站 = 資料[資料["StationUID"] == 站點代碼]
-        if not 定位站.empty:
-            地圖中心 = [float(定位站.iloc[0]["緯度"]), float(定位站.iloc[0]["經度"])]
-            縮放層級 = 17
-        else:
-            地圖中心 = [float(資料["緯度"].mean()), float(資料["經度"].mean())]
-            縮放層級 = 10 if 行政區.value == "全部" else 13
-
-        地圖 = leafmap.Map(
-            center=地圖中心,
-            zoom=縮放層級,
-            height="480px",
-            width="100%",
-            basemap="OpenStreetMap",
-            prefer_canvas=True,
-        )
-
-        正常標記 = []
-        其他標記 = []
-        for _, 站 in 資料.iterrows():
-            標記 = 建立標記(站, 站["StationUID"] == 站點代碼)
-            if 站["狀態"] == "正常":
-                正常標記.append(標記)
-            else:
-                其他標記.append(標記)
-
-        地圖.add_layer(
-            ipyleaflet.MarkerCluster(
-                markers=正常標記,
-                name="正常的站",
-                show_coverage_on_hover=False,
-                spiderfy_on_max_zoom=True,
-                disable_clustering_at_zoom=16,
-            )
-        )
-        地圖.add_layer(ipyleaflet.LayerGroup(layers=其他標記, name="空車、滿站、暫停營運"))
-        地圖.add_control(ipyleaflet.WidgetControl(widget=地圖圖例(), position="bottomright"))
         圖表重新量寬度.element()
-        solara.display(地圖)
+        solara.display(地圖與元件[0])
 
 
 @solara.component
