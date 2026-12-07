@@ -3,7 +3,7 @@
 
 資料來自 TDX（交通部運輸資料流通服務），透過 tdx.py 取得：
 - 沒有設定環境變數 TDX_MODE（開發時）：讀 data/snapshot/ 的快照，不會呼叫 API、不會扣點。
-- TDX_MODE=live（部署時）：呼叫 TDX，全站共用快取，10 分鐘內只呼叫一次。
+- TDX_MODE=live（部署時）：呼叫 TDX，全站共用快取，3 分鐘內只呼叫一次。
 
 執行方式：
 1. Linux    ：在終端機輸入 solara run app.py --no-open
