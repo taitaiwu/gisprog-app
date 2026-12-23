@@ -14,7 +14,7 @@ from pathlib import Path
 
 import duckdb
 
-縣市 = "Taichung"
+縣市 = "NewTaipei"
 歷史資料夾 = Path(__file__).parent / "data" / "history"
 快照檔 = (歷史資料夾 / "availability" / f"{縣市}_*.parquet").as_posix()  # * 萬用字元：14 個檔一次讀
 站點鄉鎮檔 = (歷史資料夾 / f"站點鄉鎮_{縣市}.parquet").as_posix()
