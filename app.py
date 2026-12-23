@@ -61,6 +61,7 @@ BOUNDARY_PATH = (
 # 資料概況與鄉鎮清單不會隨使用者操作改變，啟動時查一次就好。
 即時頁名稱 = "即時狀態"
 歷史頁名稱 = "歷史資料"
+頁面們 = [即時頁名稱, 歷史頁名稱]  # 「頁面」選單的選項
 歷史概況 = history.資料概況()
 歷史鄉鎮們 = history.鄉鎮清單()  # 站數多的排前面
 
@@ -684,13 +685,13 @@ def Page():
     solara.Style(頁面樣式)
 
     with solara.Column(classes=["整頁"], gap="16px"):
-        # ---------- 容器 1：標題與頁面切換 ----------
+        # ---------- 容器 1：標題 ----------
         with solara.Column(classes=["容器", "標題容器"], gap="4px"):
             solara.Text("新北 YouBike 站點狀態", classes=["大標題"])
             solara.Text("哪些行政區、哪些站借不到車或還不了車？", classes=["副標題"])
-        solara.ToggleButtonsSingle(value=目前頁面, values=[即時頁名稱, 歷史頁名稱])
 
-        # 只顯示選到的那一頁。切到歷史頁時，即時頁會卸載，它的定時檢查也會跟著停止。
+        # 只顯示選到的那一頁（切換用的「頁面」選單在各頁的選項容器裡）。
+        # 切到歷史頁時，即時頁會卸載，它的定時檢查也會跟著停止。
         if 目前頁面.value == 歷史頁名稱:
             歷史頁()
         else:
@@ -710,8 +711,9 @@ def 即時頁():
     with solara.Column(gap="16px"):
         # ---------- 容器 2：選項 ----------
         with solara.Column(classes=["容器"], gap="8px"):
-            # 寬螢幕兩個選單並排（各佔 6/12），手機上下排（各佔 12/12）。
-            with solara.ColumnsResponsive(12, small=[6, 6]):
+            # 寬螢幕三個選單並排（各佔 4/12），手機上下排（各佔 12/12）。
+            with solara.ColumnsResponsive(12, small=[4, 4, 4]):
+                solara.Select(label="頁面", value=目前頁面, values=頁面們)
                 solara.Select(label="資料來源", value=資料來源, values=[TDX來源, 新北來源])
                 solara.Select(label="行政區", value=行政區, values=行政區們)
             solara.Text(
@@ -898,9 +900,17 @@ def 歷史頁():
     站點表 = solara.use_memo(lambda: history.鄉鎮站點(鄉鎮, 10), dependencies=[鄉鎮])
 
     with solara.Column(gap="16px"):
-        # ---------- 容器：資料範圍 ----------
+        # ---------- 容器 2：選項（和即時頁同一個位置） ----------
         with solara.Column(classes=["容器"], gap="8px"):
-            solara.Text("歷史資料的範圍", classes=["容器標題"])
+            # 「頁面」選單放在和即時頁相同的位置（最左邊），寬螢幕並排、手機上下排
+            with solara.ColumnsResponsive(12, small=[4, 8]):
+                solara.Select(label="頁面", value=目前頁面, values=頁面們)
+                solara.Select(label="鄉鎮市區", value=歷史鄉鎮, values=歷史鄉鎮們)
+            solara.Text("鄉鎮市區依站數由多到少排列。", classes=["說明文字"])
+
+        # ---------- 容器 3：資料時間 ----------
+        with solara.Column(classes=["容器"], gap="8px"):
+            solara.Text("資料時間", classes=["容器標題"])
             solara.Text(
                 "⚠ 這一頁是過去抓取的快照，不是即時資料、不會自動更新。"
                 "要看現在的狀態，請切回「即時狀態」。",
@@ -918,12 +928,7 @@ def 歷史頁():
                 classes=["說明文字"],
             )
 
-        # ---------- 容器：選項 ----------
-        with solara.Column(classes=["容器"], gap="8px"):
-            solara.Select(label="鄉鎮市區", value=歷史鄉鎮, values=歷史鄉鎮們)
-            solara.Text("選單依站數由多到少排列。", classes=["說明文字"])
-
-        # ---------- 容器：各小時空車比例圖 ----------
+        # ---------- 容器 4：各小時空車比例圖 ----------
         with solara.Column(classes=["容器"], gap="8px"):
             圖表重新量寬度.element()
             solara.Text(f"{鄉鎮}各小時的空車比例（歷史快照）", classes=["容器標題"])
@@ -937,13 +942,13 @@ def 歷史頁():
             else:
                 solara.FigurePlotly(歷史小時圖(小時表, 鄉鎮))
 
-        # ---------- 容器：各小時明細表 ----------
+        # ---------- 容器 5：各小時明細表 ----------
         with solara.Column(classes=["容器"], gap="8px"):
             solara.Text(f"{鄉鎮}各小時明細", classes=["容器標題"])
             if not 小時表.empty:
                 solara.DataFrame(歷史小時表格(小時表), items_per_page=24)
 
-        # ---------- 容器：最常空車的站 ----------
+        # ---------- 容器 6：最常空車的站 ----------
         with solara.Column(classes=["容器"], gap="8px"):
             solara.Text(f"{鄉鎮}最常空車的站（最多 10 站）", classes=["容器標題"])
             solara.Text("營運次數：這個站在快照中正常營運的次數；空車次數：其中可借車為 0 的次數。", classes=["說明文字"])
@@ -954,7 +959,7 @@ def 歷史頁():
                 站點表.index = range(1, len(站點表) + 1)
                 solara.DataFrame(站點表, items_per_page=10)
 
-        # ---------- 容器：頁尾 ----------
+        # ---------- 容器 7：頁尾 ----------
         with solara.Column(classes=["容器", "頁尾"], gap="0px"):
             solara.Text(
                 f"歷史資料：{時間文字(歷史概況['開始'])} ～ {時間文字(歷史概況['結束'])}，"
