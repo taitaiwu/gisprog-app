@@ -203,6 +203,22 @@ TDX 有額度限制，也可能失敗（例如金鑰錯誤），所以加了第�
 - 建表後已執行 `SET enable_external_access = false`：在查詢裡用 `read_csv('requirements.txt')` 讀檔，會被擋下（`PermissionException`）。
 - App 不載入 spatial 擴充功能：每個站在哪一區，直接讀 `data/history/站點鄉鎮_NewTaipei.parquet` 對照表。
 
+### 歷史頁和 HW13 notebook 的交叉驗證
+
+把 HW13 notebook（`13_duckdb.ipynb` 第 4 節）的「鄉鎮 × 小時」SQL 原封不動重跑一次，和 App 的 `history.鄉鎮小時()`（30 區各查一次）逐格比對：
+
+| 項目 | HW13 notebook | App |
+|---|---|---|
+| 快照檔 | 87 檔 | 87 檔（內容和 HW13 相同，雜湊值一致） |
+| 站點鄉鎮對照表 | HW13 匯出的 `站點鄉鎮_NewTaipei.parquet` | 同一份（雜湊值一致） |
+| 格數（鄉鎮 × 小時） | 720 | 720（全部配對成功） |
+| 站次合計 | 138,243 | 138,243 |
+| 快照數、站次、空車站次、空車比例不一致的格 | — | 0 |
+
+- 例：三峽區 07 點，兩邊都是站次 693、空車站次 42、空車比例 0.061（App 顯示為 6.1%）。
+- 空車的定義有一點不同：HW13 用 `AvailableRentBikes = 0`，App 用 `coalesce(AvailableRentBikes, 0) = 0`（空值也算空車）。新北營運中的站沒有空值（0 列），所以結果相同；換成 Moovo 的縣市時兩邊會不一樣。
+- 兩邊並排的截圖（App 選三峽區的「各小時明細」，notebook 篩出三峽區的 `town_hour`）見作業筆記。
+
 ## 在 Codespaces 執行
 
 1. 在 repo 頁面按 **Code → Codespaces → Create codespace on main**。
