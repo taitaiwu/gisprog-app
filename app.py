@@ -31,6 +31,7 @@ import solara
 import solara.server.settings
 import traitlets
 
+import history
 import ntpc
 import tdx
 
@@ -55,6 +56,13 @@ BOUNDARY_PATH = (
 # 讀檔放在元件外面：App 啟動時只讀一次，切換選項時不會重新讀檔。
 # 行政區界線（內政部國土測繪中心，TWD97 經緯度）。原檔是全臺灣，用 where 只讀新北市的 29 區。
 行政區界 = gpd.read_file(BOUNDARY_PATH, where="COUNTYNAME = '新北市'")
+
+# 歷史資料：history.py 在伺服器啟動時已經把 Parquet 快照讀進 DuckDB。
+# 資料概況與鄉鎮清單不會隨使用者操作改變，啟動時查一次就好。
+即時頁名稱 = "即時狀態"
+歷史頁名稱 = "歷史資料"
+歷史概況 = history.資料概況()
+歷史鄉鎮們 = history.鄉鎮清單()  # 站數多的排前面
 
 
 # ---------- 資料處理 ----------
@@ -211,6 +219,8 @@ def use_定時檢查(秒數):
 行政區 = solara.reactive("全部")
 資料來源 = solara.reactive(TDX來源)  # 每位使用者各自選；快取還是全站共用
 選取站點 = solara.reactive(None)
+目前頁面 = solara.reactive(即時頁名稱)
+歷史鄉鎮 = solara.reactive(歷史鄉鎮們[0] if 歷史鄉鎮們 else None)
 
 
 # ---------- 畫面樣式 ----------
@@ -673,6 +683,23 @@ def Page():
     solara.Title("新北 YouBike 站點狀態")
     solara.Style(頁面樣式)
 
+    with solara.Column(classes=["整頁"], gap="16px"):
+        # ---------- 容器 1：標題與頁面切換 ----------
+        with solara.Column(classes=["容器", "標題容器"], gap="4px"):
+            solara.Text("新北 YouBike 站點狀態", classes=["大標題"])
+            solara.Text("哪些行政區、哪些站借不到車或還不了車？", classes=["副標題"])
+        solara.ToggleButtonsSingle(value=目前頁面, values=[即時頁名稱, 歷史頁名稱])
+
+        # 只顯示選到的那一頁。切到歷史頁時，即時頁會卸載，它的定時檢查也會跟著停止。
+        if 目前頁面.value == 歷史頁名稱:
+            歷史頁()
+        else:
+            即時頁()
+
+
+@solara.component
+def 即時頁():
+    """原本的即時狀態頁：讀 TDX 或新北市的資料（快取全站共用）。"""
     檢查次數 = use_定時檢查(自動檢查秒數)
     結果 = solara.use_memo(lambda: 讀取資料(資料來源.value), dependencies=[檢查次數, 資料來源.value])
     表 = 結果["表"]
@@ -680,12 +707,7 @@ def Page():
     行政區們 = ["全部"] + sorted(各區表["行政區"])
     沒對到站 = 表[表["行政區"] == 未對到]
 
-    with solara.Column(classes=["整頁"], gap="16px"):
-        # ---------- 容器 1：標題 ----------
-        with solara.Column(classes=["容器", "標題容器"], gap="4px"):
-            solara.Text("新北 YouBike 站點狀態", classes=["大標題"])
-            solara.Text("哪些行政區、哪些站借不到車或還不了車？", classes=["副標題"])
-
+    with solara.Column(gap="16px"):
         # ---------- 容器 2：選項 ----------
         with solara.Column(classes=["容器"], gap="8px"):
             # 寬螢幕兩個選單並排（各佔 6/12），手機上下排（各佔 12/12）。
@@ -822,3 +844,121 @@ def 內容_單區(表, 各區表):
                     classes=["說明文字", "圖說明"],
                 )
                 solara.FigurePlotly(單區各站圖(站表.head(顯示站數), 圖高度))
+
+
+# ---------- 歷史頁 ----------
+def 歷史小時圖(表, 鄉鎮):
+    """畫某個鄉鎮市區各小時的空車比例（長條），並用折線疊上全新北的比例當對照。"""
+    圖 = go.Figure()
+    圖.add_bar(
+        name=鄉鎮,
+        x=表["小時"],
+        y=表["空車比例"],
+        marker_color=主色,
+        customdata=表[["快照數", "站次", "空車站次"]],
+        hovertemplate=(
+            "%{x} 點：%{y:.1%}<br>"
+            "空車站次 %{customdata[2]} ÷ 營運站次 %{customdata[1]}<br>"
+            "這個小時有 %{customdata[0]} 次快照<extra></extra>"
+        ),
+    )
+    圖.add_scatter(
+        name="全新北",
+        x=表["小時"],
+        y=表["全縣市比例"],
+        mode="lines+markers",
+        line={"color": 強調色, "width": 2},
+        hovertemplate="%{x} 點 全新北：%{y:.1%}<extra></extra>",
+    )
+    圖.update_layout(
+        xaxis={"title": "小時（臺灣時間）", "tickmode": "linear", "dtick": 1, "range": [-0.5, 23.5]},
+        yaxis={"title": "空車比例", "tickformat": ".0%", "rangemode": "tozero"},
+        legend={"orientation": "h", "y": 1.0, "yanchor": "bottom", "x": 0},
+    )
+    return 統一圖表樣式(圖, 380)
+
+
+def 歷史小時表格(表):
+    """把各小時統計整理成給人看的表格：小時寫成「07 點」，比例改成百分比文字。"""
+    表 = 表.copy()
+    表["小時"] = 表["小時"].map(lambda 時: f"{int(時):02d} 點")
+    表["空車比例"] = 表["空車比例"].map(lambda 值: f"{值:.1%}")
+    表["全縣市比例"] = 表["全縣市比例"].map(lambda 值: f"{值:.1%}")
+    表 = 表.rename(columns={"站次": "營運站次", "全縣市比例": "全新北空車比例"})
+    表.index = range(1, len(表) + 1)
+    return 表
+
+
+@solara.component
+def 歷史頁():
+    """歷史資料頁：查 history.py 的 DuckDB 表，不呼叫任何 API、不會自動更新。"""
+    鄉鎮 = 歷史鄉鎮.value
+    # 只有使用者換了鄉鎮市區才重新查詢
+    小時表 = solara.use_memo(lambda: history.鄉鎮小時(鄉鎮), dependencies=[鄉鎮])
+    站點表 = solara.use_memo(lambda: history.鄉鎮站點(鄉鎮, 10), dependencies=[鄉鎮])
+
+    with solara.Column(gap="16px"):
+        # ---------- 容器：資料範圍 ----------
+        with solara.Column(classes=["容器"], gap="8px"):
+            solara.Text("歷史資料的範圍", classes=["容器標題"])
+            solara.Text(
+                "⚠ 這一頁是過去抓取的快照，不是即時資料、不會自動更新。"
+                "要看現在的狀態，請切回「即時狀態」。",
+                classes=["提醒框"],
+            )
+            with solara.Column(gap="0px", classes=["時間列"]):
+                solara.Text(
+                    f"時間範圍：{時間文字(歷史概況['開始'])} ～ {時間文字(歷史概況['結束'])}（臺灣時間）"
+                )
+                solara.Text(f"快照數：{歷史概況['快照數']} 次（共 {歷史概況['列數']:,} 筆站點紀錄）")
+                solara.Text("資料來源：TDX 公共自行車即時車位資料的定時快照，只算營運中（ServiceStatus = 1）的站")
+            solara.Text(
+                "快照不是每小時都有，次數也不平均：有些小時只有 1 次快照，比例容易受當下狀況影響，"
+                "請搭配表格的「快照數」一起看。",
+                classes=["說明文字"],
+            )
+
+        # ---------- 容器：選項 ----------
+        with solara.Column(classes=["容器"], gap="8px"):
+            solara.Select(label="鄉鎮市區", value=歷史鄉鎮, values=歷史鄉鎮們)
+            solara.Text("選單依站數由多到少排列。", classes=["說明文字"])
+
+        # ---------- 容器：各小時空車比例圖 ----------
+        with solara.Column(classes=["容器"], gap="8px"):
+            圖表重新量寬度.element()
+            solara.Text(f"{鄉鎮}各小時的空車比例（歷史快照）", classes=["容器標題"])
+            solara.Text(
+                "空車比例 = 空車站次 ÷ 營運站次（同一小時內所有快照合計）。"
+                "藍色長條是這一區，橘色折線是全新北。沒有長條的小時代表那個小時沒有快照。",
+                classes=["說明文字"],
+            )
+            if 小時表.empty:
+                solara.Text("這個鄉鎮市區沒有歷史資料。", classes=["說明文字"])
+            else:
+                solara.FigurePlotly(歷史小時圖(小時表, 鄉鎮))
+
+        # ---------- 容器：各小時明細表 ----------
+        with solara.Column(classes=["容器"], gap="8px"):
+            solara.Text(f"{鄉鎮}各小時明細", classes=["容器標題"])
+            if not 小時表.empty:
+                solara.DataFrame(歷史小時表格(小時表), items_per_page=24)
+
+        # ---------- 容器：最常空車的站 ----------
+        with solara.Column(classes=["容器"], gap="8px"):
+            solara.Text(f"{鄉鎮}最常空車的站（最多 10 站）", classes=["容器標題"])
+            solara.Text("營運次數：這個站在快照中正常營運的次數；空車次數：其中可借車為 0 的次數。", classes=["說明文字"])
+            if 站點表.empty:
+                solara.Text("這段期間沒有站出現空車。", classes=["說明文字"])
+            else:
+                站點表 = 站點表.copy()
+                站點表.index = range(1, len(站點表) + 1)
+                solara.DataFrame(站點表, items_per_page=10)
+
+        # ---------- 容器：頁尾 ----------
+        with solara.Column(classes=["容器", "頁尾"], gap="0px"):
+            solara.Text(
+                f"歷史資料：{時間文字(歷史概況['開始'])} ～ {時間文字(歷史概況['結束'])}，"
+                f"共 {歷史概況['快照數']} 次快照。不是即時資料、不會自動更新。"
+            )
+            solara.Text("站點所在的鄉鎮市區，是事先用站點座標與內政部國土測繪中心的鄉鎮市區界線算好的。")
+            solara.Text("本網頁使用 Solara 製作")
